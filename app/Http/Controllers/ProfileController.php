@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\CaptchaService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -66,6 +67,35 @@ use Illuminate\Validation\Rule;
  */
 class ProfileController extends Controller
 {
+    private const FORGOT_PASSWORD_SESSION_KEY = 'profile_forgot_password_verified';
+    private const FORGOT_PASSWORD_TTL_SECONDS = 600;
+
+    public function __construct(private readonly CaptchaService $captchaService)
+    {
+    }
+
+    /**
+     * Check whether the current authenticated user has completed Step 1 (CAPTCHA).
+     */
+    private function hasValidForgotPasswordSession(Request $request): bool
+    {
+        $state = $request->session()->get(self::FORGOT_PASSWORD_SESSION_KEY);
+
+        if (!is_array($state) || empty($state['user_id']) || empty($state['expires_at'])) {
+            return false;
+        }
+
+        if ((int) $state['user_id'] !== (int) Auth::id()) {
+            return false;
+        }
+
+        if (now()->timestamp > (int) $state['expires_at']) {
+            $request->session()->forget(self::FORGOT_PASSWORD_SESSION_KEY);
+            return false;
+        }
+
+        return true;
+    }
     /**
      * Show form untuk change email address
      * 
@@ -190,6 +220,80 @@ class ProfileController extends Controller
         $user->update(['password' => Hash::make($validated['password'])]);
 
         return redirect()->back()->with('success', 'Password berhasil diubah.');
+    }
+
+    /**
+     * Show 2-step Forgot Password wizard for authenticated user.
+     * Step 1: Verify CAPTCHA
+     * Step 2: Enter new password + confirmation
+     */
+    public function showForgotPassword(Request $request)
+    {
+        if ($request->boolean('restart')) {
+            $request->session()->forget(self::FORGOT_PASSWORD_SESSION_KEY);
+            return redirect()->route('profile.forgotPassword');
+        }
+
+        $step = $this->hasValidForgotPasswordSession($request) ? 2 : 1;
+
+        return view('profile.forgot-password', compact('step'));
+    }
+
+    /**
+     * Step 1: Verify CAPTCHA before unlocking Step 2 (new password form).
+     */
+    public function verifyForgotPasswordCaptcha(Request $request)
+    {
+        $request->validate([
+            'captcha' => [
+                'required',
+                'string',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if (!$this->captchaService->verify((string) $value)) {
+                        $fail('Kode CAPTCHA tidak sesuai atau sudah kedaluwarsa.');
+                    }
+                },
+            ],
+        ], [
+            'captcha.required' => 'Kode CAPTCHA wajib diisi.',
+        ]);
+
+        $request->session()->put(self::FORGOT_PASSWORD_SESSION_KEY, [
+            'user_id' => Auth::id(),
+            'expires_at' => now()->addSeconds(self::FORGOT_PASSWORD_TTL_SECONDS)->timestamp,
+        ]);
+
+        return redirect()->route('profile.forgotPassword')
+            ->with('captcha_verified', 'Verifikasi CAPTCHA berhasil! Silakan masukkan password baru Anda.');
+    }
+
+    /**
+     * Step 2: Save new password after Step 1 CAPTCHA verification.
+     */
+    public function resetForgotPassword(Request $request)
+    {
+        if (!$this->hasValidForgotPasswordSession($request)) {
+            return redirect()->route('profile.forgotPassword')
+                ->withErrors(['captcha' => 'Sesi verifikasi CAPTCHA belum selesai atau sudah kedaluwarsa. Silakan ulangi Tahap 1.']);
+        }
+
+        $validated = $request->validate([
+            'password' => 'required|string|min:8|confirmed',
+        ], [
+            'password.required' => 'Password baru diperlukan.',
+            'password.min' => 'Password baru minimal 8 karakter.',
+            'password.confirmed' => 'Konfirmasi password baru tidak sesuai.',
+        ]);
+
+        $user = Auth::user();
+        $user->update([
+            'password' => Hash::make($validated['password']),
+        ]);
+
+        $request->session()->forget(self::FORGOT_PASSWORD_SESSION_KEY);
+
+        return redirect()->route('profile.editPassword')
+            ->with('success', 'Password baru berhasil disimpan! Silakan gunakan password baru Anda saat login berikutnya.');
     }
 
     /**

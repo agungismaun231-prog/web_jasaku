@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Booking;
 use App\Models\Invoice;
 use App\Models\Technician;
+use App\Services\FinancialSummaryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -69,7 +70,9 @@ class TechnicianEarningsController extends Controller
             ->orderBy('updated_at', 'desc')
             ->paginate(10);
 
-        return view('technician.earnings.index', compact('stats', 'recentBookings'));
+        $earningsPeriods = (new FinancialSummaryService())->technicianEarnings($technician->id);
+
+        return view('technician.earnings.index', compact('stats', 'recentBookings', 'earningsPeriods'));
     }
 
     /**

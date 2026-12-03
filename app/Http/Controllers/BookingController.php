@@ -6,6 +6,7 @@ use App\Models\Booking;
 use App\Models\Customer;
 use App\Models\Service;
 use App\Models\Technician;
+use App\Services\BookingNotifier;
 use Illuminate\Http\Request;
 
 /**
@@ -133,7 +134,9 @@ class BookingController extends Controller
         $validated['total_price'] = $service->price;
 
         // Create booking
-        Booking::create($validated);
+        $booking = Booking::create($validated);
+
+        (new BookingNotifier())->notifyCreated($booking);
         
         return redirect()->route('bookings.index')->with('success', 'Pemesanan berhasil dibuat');
     }

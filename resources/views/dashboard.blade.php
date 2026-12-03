@@ -423,6 +423,17 @@
     </div>
 </div>
 
+@include('partials.period-summary', [
+    'summary' => $revenuePeriods,
+    'title' => 'Ringkasan Pendapatan Admin',
+    'icon' => 'bi-cash-coin',
+    'showTax' => true,
+    'countSuffix' => 'invoice lunas',
+    'accent' => 'success',
+])
+
+@include('admin.partials.admin-pocket-card', ['adminPocket' => $adminPocket])
+
 <!-- ── Slider Carousel ─────────────────────────────────── -->
 @if($sliders->count() > 0)
     <div class="dash-slider mb-4 dash-animate dash-delay-7">

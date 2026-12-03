@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
@@ -156,6 +156,7 @@
                                id="password" name="password" placeholder="••••••••" required>
                         @error('password')<div class="f-error">{{ $message }}</div>@enderror
                     </div>
+                    @include('auth.partials.captcha', ['theme' => 'dark'])
                     <div class="remember-row">
                         <label class="check-wrap">
                             <input type="checkbox" name="remember" id="remember">

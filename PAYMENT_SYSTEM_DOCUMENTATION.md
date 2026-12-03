@@ -3,6 +3,25 @@
 ## Overview
 Sistem pembayaran dengan approval workflow dua-tingkat: **Customer Submit** → **Admin Approve/Reject**
 
+## QRIS Dinamis Midtrans
+
+- Pelanggan memilih QRIS dan diarahkan ke halaman pembayaran Midtrans dengan metode QRIS saja.
+- QR dibuat khusus untuk transaksi dan nominal pembayaran tersebut.
+- Invoice baru ditandai lunas setelah webhook Midtrans yang signature-nya valid memberi status berhasil.
+- Akun merchant harus sudah aktif dan QRIS harus diaktifkan oleh Midtrans.
+
+Konfigurasi lokal di `.env` (jangan membagikan server key):
+
+```env
+MIDTRANS_ENABLED=true
+MIDTRANS_SERVER_KEY=
+MIDTRANS_CLIENT_KEY=
+MIDTRANS_MERCHANT_ID=
+MIDTRANS_IS_PRODUCTION=false
+```
+
+Setelah memakai domain publik, daftarkan notification URL Midtrans sebagai `https://domain-anda/webhooks/midtrans`. Mulai dengan kredensial sandbox; gunakan production hanya setelah merchant dan QRIS benar-benar aktif.
+
 ---
 
 ## Architecture
@@ -12,7 +31,7 @@ Sistem pembayaran dengan approval workflow dua-tingkat: **Customer Submit** → 
 - `id` - Primary Key
 - `invoice_id` - Foreign Key to invoices table
 - `amount` - Decimal(10,2) - Amount dibayarkan (bisa partial payment)
-- `payment_method` - ENUM: cash, bank_transfer, credit_card, e_wallet, check
+- `payment_method` - ENUM: cash, bank_transfer, credit_card, e_wallet, check, qris
 - `reference_number` - TEXT - Nomor referensi bank/kartu (opsional untuk cash)
 - `payment_proof` - STRING - Path ke file bukti pembayaran (struk, transfer)
 - `submitted_date` - TIMESTAMP - Kapan customer submit pembayaran

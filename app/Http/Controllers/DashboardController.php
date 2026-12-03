@@ -8,6 +8,7 @@ use App\Models\Invoice;
 use App\Models\Service;
 use App\Models\Slider;
 use App\Models\Technician;
+use App\Services\FinancialSummaryService;
 
 /**
  * DashboardController
@@ -55,11 +56,11 @@ class DashboardController extends Controller
         $pendingBookings = Booking::where('status', 'pending')->count();
         $cancelledBookings = Booking::where('status', 'cancelled')->count();
         $inProgressBookings = Booking::where('status', 'in_progress')->count();
+        $financialSummary = new FinancialSummaryService();
         $totalRevenue = Invoice::where('status', 'paid')->sum('total');
-        $monthlyRevenue = Invoice::where('status', 'paid')
-            ->whereMonth('created_at', now()->month)
-            ->whereYear('created_at', now()->year)
-            ->sum('total');
+        $revenuePeriods = $financialSummary->adminRevenue();
+        $adminPocket = $financialSummary->adminPocket();
+        $monthlyRevenue = $revenuePeriods['monthly']['amount'];
         $availableTechnicians = Technician::where('status', 'available')->count();
         $totalTechnicians = Technician::count();
         $totalServices = Service::count();
@@ -88,6 +89,8 @@ class DashboardController extends Controller
             'inProgressBookings' => $inProgressBookings,
             'totalRevenue' => $totalRevenue,
             'monthlyRevenue' => $monthlyRevenue,
+            'revenuePeriods' => $revenuePeriods,
+            'adminPocket' => $adminPocket,
             'availableTechnicians' => $availableTechnicians,
             'totalTechnicians' => $totalTechnicians,
             'totalServices' => $totalServices,

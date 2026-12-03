@@ -17,6 +17,7 @@ Aplikasi JasaKu adalah platform booking layanan dengan 3 role utama:
 - ✅ Login dengan OAuth (Google, Facebook, GitHub)
 - ✅ Logout
 - ✅ Lupa password
+- ✅ Notifikasi akun berhasil dibuat setelah registrasi
 
 **Routes:**
 ```
@@ -142,16 +143,17 @@ GET  /api/payments/{payment}/status             - Check payment status (API)
 
 ### 1.6 Rating & Review
 **Use Case: Memberi Ulasan/Rating**
-- ✅ Lihat rating untuk booking yang completed
+- ✅ Form rating muncul pada detail booking setelah layanan selesai dan teknisi ditugaskan
 - ✅ Beri rating (1-5 bintang) ke technician
 - ✅ Tulis review/komentar
 - ✅ Edit rating & review
 - ✅ Hapus rating & review
+- ✅ Rating tersimpan pada booking dan otomatis dihitung dalam ringkasan teknisi
 
 **Routes:**
 ```
-GET  /customer/bookings/{booking}/ratings  - Show rating form for completed booking
-POST /customer/bookings/{booking}/ratings  - Store rating
+GET  /customer/bookings/{booking}          - Booking detail and completed-service rating form
+POST /customer/bookings/{booking}/ratings  - Store rating for the assigned technician
 PUT  /ratings/{rating}                     - Update rating
 DELETE /ratings/{rating}                   - Delete rating
 ```
@@ -188,6 +190,7 @@ GET  /customer/dashboard  - Customer dashboard
 - ✅ Registrasi sebagai penyedia jasa (technician)
 - ✅ Login sebagai technician
 - ✅ Logout
+- ✅ Notifikasi akun teknisi berhasil dibuat setelah registrasi
 
 **Routes:**
 ```
@@ -310,6 +313,7 @@ POST /logout       - Logout
 - ✅ Recent bookings
 - ✅ Recent payments
 - ✅ System health/statistics
+- ✅ Notifikasi saat user atau teknisi baru mendaftar
 
 **Routes:**
 ```

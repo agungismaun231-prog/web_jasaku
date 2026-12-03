@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Models\Technician;
+use App\Services\AccountRegistrationNotifier;
+use App\Services\CaptchaService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +31,34 @@ use Illuminate\Validation\Rule;
  */
 class AuthController extends Controller
 {
+    public function __construct(private readonly CaptchaService $captchaService)
+    {
+    }
+
+    /**
+     * Validation rule & custom message for local session CAPTCHA.
+     */
+    private function captchaValidationRules(): array
+    {
+        return [
+            'captcha' => [
+                'required',
+                'string',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if (!$this->captchaService->verify((string) $value)) {
+                        $fail('Kode CAPTCHA tidak sesuai atau sudah kedaluwarsa.');
+                    }
+                },
+            ],
+        ];
+    }
+
+    private function captchaValidationMessages(): array
+    {
+        return [
+            'captcha.required' => 'Kode CAPTCHA wajib diisi.',
+        ];
+    }
     /**
      * Show login form
      * 
@@ -71,10 +101,10 @@ class AuthController extends Controller
     public function login(Request $request)
     {
         // Validasi input
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'email' => 'required|email',
             'password' => 'required|min:6',
-        ]);
+        ], $this->captchaValidationRules()), $this->captchaValidationMessages());
 
         $user = User::where('email', strtolower(trim($validated['email'])))->first();
 
@@ -114,10 +144,10 @@ class AuthController extends Controller
     public function loginTechnician(Request $request)
     {
         // Validasi input
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'email' => 'required|email',
             'password' => 'required|min:6',
-        ]);
+        ], $this->captchaValidationRules()), $this->captchaValidationMessages());
 
         $user = User::where('email', strtolower(trim($validated['email'])))->first();
 
@@ -176,13 +206,13 @@ class AuthController extends Controller
     public function register(Request $request)
     {
         // Validasi input registrasi
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users', // Email harus unique
             'password' => 'required|min:8|confirmed', // Harus confirm password
             'phone' => 'required|string|max:20',
             'address' => 'required|string',
-        ]);
+        ], $this->captchaValidationRules()), $this->captchaValidationMessages());
 
         // Step 1: Create user account
         $user = User::create([
@@ -201,6 +231,8 @@ class AuthController extends Controller
             'address' => $validated['address'],
         ]);
 
+        (new AccountRegistrationNotifier())->notify($user);
+
         // Step 3: Auto-login user yang baru registrasi
         Auth::login($user);
 
@@ -214,14 +246,14 @@ class AuthController extends Controller
      */
     public function registerProvider(Request $request)
     {
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users',
             'password' => 'required|min:8|confirmed',
             'phone' => 'required|string|max:20',
             'address' => 'required|string',
             'specialization' => ['required', Rule::in(['AC', 'Gadget'])],
-        ]);
+        ], $this->captchaValidationRules()), $this->captchaValidationMessages());
 
         $user = DB::transaction(function () use ($validated) {
             $user = User::create([
@@ -243,6 +275,8 @@ class AuthController extends Controller
 
             return $user;
         });
+
+        (new AccountRegistrationNotifier())->notify($user);
 
         // Option: auto-login the new provider and redirect to home
         Auth::login($user);

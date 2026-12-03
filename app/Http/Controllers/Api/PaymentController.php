@@ -17,6 +17,12 @@ class PaymentController extends Controller
      */
     public function approve(Request $request, Payment $payment): JsonResponse
     {
+        if ($payment->payment_gateway === 'midtrans') {
+            return response()->json([
+                'message' => 'Pembayaran Midtrans diverifikasi otomatis melalui webhook.',
+            ], 422);
+        }
+
         $user = $request->user();
         $payment->loadMissing('invoice.booking');
 
@@ -65,6 +71,12 @@ class PaymentController extends Controller
      */
     public function reject(Request $request, Payment $payment): JsonResponse
     {
+        if ($payment->payment_gateway === 'midtrans') {
+            return response()->json([
+                'message' => 'Status pembayaran Midtrans dikelola otomatis melalui webhook.',
+            ], 422);
+        }
+
         $user = $request->user();
         $payment->loadMissing('invoice.booking');
 

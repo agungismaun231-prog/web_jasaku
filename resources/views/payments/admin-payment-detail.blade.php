@@ -177,6 +177,12 @@
                 </div>
             </div>
 
+            @if($payment->payment_gateway === 'midtrans')
+                <div class="alert alert-info">
+                    <i class="bi bi-info-circle me-1"></i>
+                    Pembayaran ini diproses oleh Midtrans. Status akan diperbarui otomatis melalui webhook; verifikasi manual tidak tersedia.
+                </div>
+            @else
             <!-- Verification Checklist -->
             <div class="card mb-3 bg-light">
                 <div class="card-header" style="background: #e3f2fd; border-bottom: 2px solid #0066cc;">
@@ -227,9 +233,11 @@
                     <i class="bi bi-arrow-left"></i> Kembali
                 </a>
             </div>
+            @endif
         </div>
     </div>
 
+    @if($payment->payment_gateway !== 'midtrans')
     <!-- Reject Modal -->
     <div class="modal fade" id="rejectModal" tabindex="-1">
         <div class="modal-dialog">
@@ -255,4 +263,5 @@
             </div>
         </div>
     </div>
+    @endif
 @endsection

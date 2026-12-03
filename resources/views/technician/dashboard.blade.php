@@ -42,6 +42,15 @@
         </div>
     </div>
 
+    @include('partials.period-summary', [
+        'summary' => $earningsPeriods,
+        'title' => 'Ringkasan Pendapatan Anda',
+        'icon' => 'bi-wallet2',
+        'showTax' => false,
+        'countSuffix' => 'pekerjaan selesai',
+        'accent' => 'success',
+    ])
+
     <div class="d-flex flex-wrap gap-2 mb-4">
         <a href="{{ route('technician.bookings.index') }}" class="btn btn-primary">
             <i class="bi bi-calendar-check me-1"></i> Lihat Pesanan

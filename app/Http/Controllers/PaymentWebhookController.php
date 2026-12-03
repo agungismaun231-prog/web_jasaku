@@ -54,15 +54,43 @@ class PaymentWebhookController extends Controller
                 return response()->json(['error' => 'Invalid signature'], 401);
             }
 
-            // Cari payment berdasarkan transaction_id
+            // Snap creation initially stores order_id until Midtrans sends transaction_id.
             $transactionId = $data['transaction_id'] ?? null;
-            $payment = Payment::where('transaction_id', $transactionId)->first();
+            $orderId = $data['order_id'] ?? null;
+            if (!$transactionId && !$orderId) {
+                return response()->json(['error' => 'Missing transaction identifier'], 422);
+            }
+
+            $payment = Payment::where(function ($query) use ($transactionId, $orderId) {
+                if ($transactionId) {
+                    $query->where('transaction_id', $transactionId);
+                }
+
+                if ($orderId) {
+                    $transactionId
+                        ? $query->orWhere('transaction_id', $orderId)
+                        : $query->where('transaction_id', $orderId);
+                }
+            })
+                ->first();
 
             if (!$payment) {
                 Log::warning('Payment not found for transaction', [
                     'transaction_id' => $transactionId,
+                    'order_id' => $orderId,
                 ]);
                 return response()->json(['error' => 'Payment not found'], 404);
+            }
+
+            if (isset($data['gross_amount'])
+                && number_format((float) $data['gross_amount'], 2, '.', '')
+                    !== number_format((float) $payment->amount, 2, '.', '')) {
+                Log::warning('Midtrans webhook amount does not match payment', [
+                    'payment_id' => $payment->id,
+                    'order_id' => $orderId,
+                ]);
+
+                return response()->json(['error' => 'Amount mismatch'], 422);
             }
 
             // Process webhook notification
@@ -101,8 +129,9 @@ class PaymentWebhookController extends Controller
 
         // Update payment
         $payment->update([
+            'transaction_id' => $data['transaction_id'] ?? $payment->transaction_id,
             'gateway_status' => $transactionStatus,
-            'gateway_response' => json_encode($data),
+            'gateway_response' => $data,
         ]);
 
         // Handle based on status
@@ -165,6 +194,10 @@ class PaymentWebhookController extends Controller
      */
     private function handlePaymentPending(Payment $payment, array $data): void
     {
+        if ($payment->isApproved()) {
+            return;
+        }
+
         // Update notes
         $payment->update([
             'notes' => 'Payment pending di gateway (Midtrans)',
@@ -185,6 +218,10 @@ class PaymentWebhookController extends Controller
      */
     private function handlePaymentFailed(Payment $payment, array $data, string $reason): void
     {
+        if ($payment->isApproved()) {
+            return;
+        }
+
         // Reject payment
         $payment->update([
             'status' => 'rejected',

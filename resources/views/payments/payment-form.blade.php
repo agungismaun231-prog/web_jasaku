@@ -313,13 +313,21 @@
                                 <h6 class="mb-0"><i class="bi bi-qr-code-scan"></i> <strong>Pembayaran QRIS</strong></h6>
                             </div>
                             <div class="card-body text-center">
-                                <p class="small mb-2">Scan kode QRIS di bawah dengan e-wallet atau mobile banking Anda, lalu bayar sesuai jumlah: <strong>Rp {{ number_format($invoice->total, 0, ',', '.') }}</strong></p>
-                                <img src="{{ asset('images/qris.png') }}" alt="Kode QRIS" style="max-width: 260px; width: 100%;"
-                                     onerror="this.style.display='none'; document.getElementById('qrisMissing').style.display='block';">
-                                <div id="qrisMissing" class="alert alert-warning small mb-0" style="display: none;">
-                                    Kode QRIS belum tersedia. Silakan hubungi admin JASAKU.
-                                </div>
-                                <p class="small text-muted mt-2 mb-0">Setelah membayar, unggah screenshot bukti pembayaran di bawah.</p>
+                                @if($midtransQrisReady)
+                                    <p class="small mb-0">Anda akan diarahkan ke Midtrans untuk membuat QRIS sesuai nominal pembayaran yang dipilih. Pembayaran akan terverifikasi otomatis.</p>
+                                @else
+                                    <p class="small text-muted mb-3">
+                                        Scan kode QRIS di bawah menggunakan e-wallet atau mobile banking Anda, masukkan nominal <strong>Rp {{ number_format($invoice->total, 0, ',', '.') }}</strong>, lalu unggah screenshot bukti pembayaran di kolom bawah.
+                                    </p>
+                                    <div class="d-inline-block p-3 bg-white border rounded mb-3">
+                                        <img src="{{ $qrisImageUrl }}" alt="QRIS JASAKU" style="max-width: 240px; width: 100%; height: auto; border-radius: 8px; display: block;">
+                                    </div>
+                                    <div>
+                                        <a href="{{ $qrisImageUrl }}" download="QRIS-JASAKU" class="btn btn-sm btn-outline-danger">
+                                            <i class="bi bi-download"></i> Unduh Gambar QRIS
+                                        </a>
+                                    </div>
+                                @endif
                             </div>
                         </div>
 
@@ -470,6 +478,8 @@
     </div>
 
     <script>
+        const midtransQrisReady = @json($midtransQrisReady);
+
         function validatePaymentForm(event) {
             try {
                 const method = document.getElementById('payment_method_input').value;
@@ -487,9 +497,8 @@
                     return false;
                 }
 
-                // For gateway methods (e-wallet, credit_card), no manual validation needed
-                if (['e_wallet', 'credit_card'].includes(method)) {
-                    // Gateway methods don't require proof or reference - handled by Midtrans
+                // Gateway methods handle payment and proof verification remotely only when Midtrans is configured.
+                if (midtransQrisReady && ['e_wallet', 'credit_card', 'qris'].includes(method)) {
                     return true;
                 }
 
@@ -559,17 +568,24 @@
                     if (proofField) proofField.style.display = 'none';
                     if (proofInput) proofInput.removeAttribute('required');
                 } else if (method === 'cash') {
-                    // Tunai ke teknisi: dibayar langsung, tidak perlu unggah bukti
-                    if (referenceField) referenceField.style.display = 'none';
-                    if (proofField) proofField.style.display = 'none';
-                    if (proofInput) proofInput.removeAttribute('required');
-                    const cashDetails = document.getElementById('cashDetails');
-                    if (cashDetails) cashDetails.style.display = 'block';
-                } else if (method === 'qris') {
-                    // QRIS: scan kode, unggah bukti bayar; nomor referensi tidak wajib
+                    // Tunai ke teknisi: cukup unggah bukti foto pembayaran, langsung lunas tanpa konfirmasi admin
                     if (referenceField) referenceField.style.display = 'none';
                     if (proofField) proofField.style.display = 'block';
                     if (proofInput) proofInput.setAttribute('required', 'required');
+                    const cashDetails = document.getElementById('cashDetails');
+                    if (cashDetails) cashDetails.style.display = 'block';
+                } else if (method === 'qris') {
+                    if (midtransQrisReady) {
+                        // QRIS otomatis via Midtrans; tidak perlu unggah bukti manual.
+                        if (referenceField) referenceField.style.display = 'none';
+                        if (proofField) proofField.style.display = 'none';
+                        if (proofInput) proofInput.removeAttribute('required');
+                    } else {
+                        // QRIS statis/manual; unggah bukti bayar untuk verifikasi admin.
+                        if (referenceField) referenceField.style.display = 'none';
+                        if (proofField) proofField.style.display = 'block';
+                        if (proofInput) proofInput.setAttribute('required', 'required');
+                    }
                     const qrisDetails = document.getElementById('qrisDetails');
                     if (qrisDetails) qrisDetails.style.display = 'block';
                 } else if (method === 'bank_transfer') {
@@ -734,7 +750,9 @@
                             <button type="button" class="btn btn-outline-danger text-start"
                                     onclick="selectPaymentMethod('qris', 'QRIS')">
                                 <i class="bi bi-qr-code-scan"></i> <strong>QRIS</strong>
-                                <br><small class="text-muted">Scan dengan e-wallet atau mobile banking apa pun</small>
+                                <br><small class="text-muted">
+                                    {{ $midtransQrisReady ? 'QR dinamis, otomatis terverifikasi' : 'Scan QRIS & upload bukti bayar' }}
+                                </small>
                             </button>
                         </div>
                     </div>

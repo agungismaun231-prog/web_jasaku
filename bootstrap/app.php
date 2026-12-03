@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'customer' => \App\Http\Middleware\CheckCustomerRole::class,
             'technician' => \App\Http\Middleware\CheckTechnicianRole::class,
         ]);
+        $middleware->validateCsrfTokens(except: ['webhooks/midtrans']);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         //

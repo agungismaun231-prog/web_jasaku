@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
@@ -153,6 +153,8 @@
                         <input type="password" class="f-control"
                                id="password_confirmation" name="password_confirmation" placeholder="••••••••" required>
                     </div>
+
+                    @include('auth.partials.captcha', ['theme' => 'dark'])
 
                     <button type="submit" class="btn-login" style="margin-top:24px;">
                         <i class="bi bi-person-check"></i> Daftar Sekarang

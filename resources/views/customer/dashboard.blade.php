@@ -1,4 +1,4 @@
-﻿@extends('layouts.app')
+@extends('layouts.app')
 
 @section('title', 'Dashboard Pelanggan')
 @section('page-title', 'Dashboard')
@@ -118,6 +118,15 @@
             </div>
         </div>
     </div>
+
+    @include('partials.period-summary', [
+        'summary' => $expensePeriods,
+        'title' => 'Ringkasan Pengeluaran Anda',
+        'icon' => 'bi-wallet2',
+        'showTax' => false,
+        'countSuffix' => 'transaksi lunas',
+        'accent' => 'primary',
+    ])
 
     <!-- Auto Slider Services -->
     <div class="slider-container mb-4">

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Booking;
 use App\Models\Customer;
 use App\Models\Invoice;
+use App\Services\FinancialSummaryService;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -127,6 +128,7 @@ class CustomerDashboardController extends Controller
         $totalExpense = Invoice::whereIn('booking_id', $customer->bookings()->pluck('id'))
             ->where('status', 'paid')
             ->sum('total');
+        $expensePeriods = (new FinancialSummaryService())->customerExpenses($customer->id);
 
         // ===== RECENT BOOKINGS =====
         
@@ -175,6 +177,7 @@ class CustomerDashboardController extends Controller
             'completedBookings' => $completedBookings,
             'pendingBookings' => $pendingBookings,
             'totalExpense' => $totalExpense,
+            'expensePeriods' => $expensePeriods,
             'recentBookings' => $recentBookings,
             'unpaidInvoices' => $unpaidInvoices->take(3),  // Take only 3 for sidebar
             'overdueInvoices' => $overdueInvoices,

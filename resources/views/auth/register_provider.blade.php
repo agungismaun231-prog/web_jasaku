@@ -73,6 +73,8 @@
                     <input type="password" name="password_confirmation" class="form-control" required>
                 </div>
 
+                @include('auth.partials.captcha', ['theme' => 'light'])
+
                 <div class="d-grid gap-2">
                     <button class="btn btn-primary" type="submit"><i class="bi bi-person-plus"></i> Daftar Penyedia</button>
                     <a href="{{ route('login') }}" class="btn btn-outline-secondary">Kembali ke Login</a>

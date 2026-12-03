@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Booking;
 use App\Models\Rating;
 use App\Models\Technician;
+use App\Services\FinancialSummaryService;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -148,6 +149,8 @@ class TechnicianDashboardController extends Controller
 
         // ===== RETURN VIEW =====
         
+        $earningsPeriods = (new FinancialSummaryService())->technicianEarnings($technician->id);
+
         // Pass all data to technician dashboard view
         return view('technician.dashboard', [
             'stats' => [
@@ -156,6 +159,7 @@ class TechnicianDashboardController extends Controller
                 'completed_bookings' => $completedBookingsCount,
                 'average_rating' => $averageRating,
             ],
+            'earningsPeriods' => $earningsPeriods,
             'activeBookings' => $activeBookings,
             'upcomingBookings' => $upcomingBookings,
             'completedBookings' => $completedBookings,

@@ -6,6 +6,7 @@ use App\Models\Booking;
 use App\Models\Customer;
 use App\Models\Service;
 use App\Models\Technician;
+use App\Services\BookingNotifier;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -102,6 +103,8 @@ class CustomerBookingController extends Controller
             'notes' => $validated['notes'] ?? null,
         ]);
 
+        (new BookingNotifier())->notifyCreated($booking);
+
         return redirect()->route('customer.bookings.index')
             ->with('success', '✓ Pemesanan berhasil dibuat! Menunggu konfirmasi dari admin.');
     }
@@ -125,7 +128,7 @@ class CustomerBookingController extends Controller
         }
 
         // Load relationships
-        $booking->load('service', 'technician', 'invoice');
+        $booking->load('service', 'technician', 'invoice', 'rating');
 
         return view('customer.bookings.show', compact('booking'));
     }

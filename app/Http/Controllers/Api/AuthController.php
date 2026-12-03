@@ -7,6 +7,7 @@ use App\Http\Resources\Api\UserResource;
 use App\Models\Customer;
 use App\Models\Technician;
 use App\Models\User;
+use App\Services\AccountRegistrationNotifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -76,6 +77,8 @@ class AuthController extends Controller
             return $user;
         });
 
+        (new AccountRegistrationNotifier())->notify($user);
+
         $token = $user->createToken('mobile-token')->plainTextToken;
 
         return response()->json([
@@ -118,6 +121,8 @@ class AuthController extends Controller
 
             return $user;
         });
+
+        (new AccountRegistrationNotifier())->notify($user);
 
         $token = $user->createToken('mobile-token')->plainTextToken;
 
@@ -162,6 +167,8 @@ class AuthController extends Controller
 
                 return $createdUser;
             });
+
+            (new AccountRegistrationNotifier())->notify($user);
         }
 
         $token = $user->createToken('mobile-token')->plainTextToken;

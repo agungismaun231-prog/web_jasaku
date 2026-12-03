@@ -9,6 +9,8 @@ use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\Technician;
+use App\Services\Payment\MidtransService;
+use App\Services\Payment\PaymentGatewayService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -88,12 +90,39 @@ class InvoiceController extends Controller
         }
 
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:1',
+            'amount' => 'required|numeric|min:1|max:' . $invoice->total,
             'payment_method' => 'required|string|in:cash,qris',
             'reference_number' => 'nullable|string|max:100',
             'notes' => 'nullable|string|max:500',
             'payment_proof' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:20480',
         ]);
+
+        if ($validated['payment_method'] === 'qris') {
+            if (!PaymentGatewayService::isMidtransEnabled() || !(new MidtransService())->isConfigured()) {
+                return response()->json([
+                    'message' => 'QRIS otomatis belum tersedia. Aktifkan QRIS di akun Midtrans dan lengkapi kredensial Midtrans terlebih dahulu.',
+                ], 503);
+            }
+
+            $result = (new PaymentGatewayService())->createPayment(
+                $invoice,
+                (float) $validated['amount'],
+                'qris'
+            );
+
+            if (!$result['success'] || empty($result['payment_url'])) {
+                return response()->json([
+                    'message' => $result['message'] ?? 'Gagal membuat pembayaran QRIS di Midtrans.',
+                ], 502);
+            }
+
+            $payment = Payment::findOrFail($result['payment_id']);
+
+            return response()->json([
+                'payment' => new PaymentResource($payment),
+                'payment_url' => $result['payment_url'],
+            ], 201);
+        }
 
         $proofPath = null;
         if ($request->hasFile('payment_proof')) {

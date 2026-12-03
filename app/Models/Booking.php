@@ -163,4 +163,32 @@ class Booking extends Model
     {
         return $this->status === 'cancelled';
     }
+
+    /**
+     * Ensure an issued invoice exists for this booking (idempotent).
+     */
+    public function ensureInvoice(): Invoice
+    {
+        $existing = $this->invoice()->first();
+        if ($existing) {
+            return $existing;
+        }
+
+        $subtotal = (float) ($this->total_price ?? $this->service?->price ?? 0);
+        $tax = round($subtotal * 0.1, 2);
+        $total = $subtotal + $tax;
+
+        $invoice = $this->invoice()->create([
+            'invoice_number' => 'INV-' . date('YmdHis') . '-' . $this->id,
+            'subtotal' => $subtotal,
+            'tax' => $tax,
+            'total' => $total,
+            'status' => 'issued',
+            'due_date' => now()->addDays(7),
+        ]);
+
+        $this->setRelation('invoice', $invoice);
+
+        return $invoice;
+    }
 }

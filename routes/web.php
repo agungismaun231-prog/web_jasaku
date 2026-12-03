@@ -38,13 +38,17 @@
  * - Prefix customer routes (/customer) untuk separation
  */
 
+use App\Http\Controllers\AdminTaxRemittanceController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BookingController;
+use App\Http\Controllers\CaptchaController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\CustomerBookingController;
+use App\Http\Controllers\CustomerChatbotController;
 use App\Http\Controllers\CustomerDashboardController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\InvoiceController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PaymentWebhookController;
 use App\Http\Controllers\ProfileController;
@@ -60,6 +64,7 @@ use App\Http\Controllers\TechnicianTaskController;
 use App\Http\Controllers\TechnicianProfileController;
 use App\Http\Controllers\TechnicianEarningsController;
 use App\Http\Controllers\TechnicianRatingController;
+use App\Http\Controllers\TechnicianTaxRemittanceController;
 use Illuminate\Support\Facades\Route;
 
 // ============================================
@@ -101,6 +106,9 @@ Route::get('/test-payment-click', function () {
  * - Register (self-service customer)
  * - OAuth login (Google, Facebook, GitHub)
  */
+// Local SVG CAPTCHA image endpoint (refreshable, no-cache)
+Route::get('/captcha/image', [CaptchaController::class, 'image'])->name('captcha.image');
+
 Route::middleware('guest')->group(function () {
     // Traditional authentication
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
@@ -156,10 +164,16 @@ Route::get('/technicians/top-rated', [RatingController::class, 'getTopRatedTechn
  * - Edit profile data
  */
 Route::middleware('auth')->group(function () {
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])
+        ->name('notifications.readAll');
+
     Route::get('/profile/edit-email', [ProfileController::class, 'editEmail'])->name('profile.editEmail');
     Route::put('/profile/update-email', [ProfileController::class, 'updateEmail'])->name('profile.updateEmail');
     Route::get('/profile/edit-password', [ProfileController::class, 'editPassword'])->name('profile.editPassword');
     Route::put('/profile/update-password', [ProfileController::class, 'updatePassword'])->name('profile.updatePassword');
+    Route::get('/profile/forgot-password', [ProfileController::class, 'showForgotPassword'])->name('profile.forgotPassword');
+    Route::post('/profile/forgot-password/verify-captcha', [ProfileController::class, 'verifyForgotPasswordCaptcha'])->name('profile.forgotPassword.verifyCaptcha');
+    Route::put('/profile/forgot-password/reset', [ProfileController::class, 'resetForgotPassword'])->name('profile.forgotPassword.reset');
     Route::get('/profile/edit', [ProfileController::class, 'editProfile'])->name('profile.editProfile');
     Route::put('/profile/update', [ProfileController::class, 'updateProfile'])->name('profile.updateProfile');
 });
@@ -219,6 +233,11 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('/payments/{payment}', [PaymentController::class, 'paymentDetail'])->name('payments.show');
     Route::post('/payments/{payment}/approve', [PaymentController::class, 'approvePayment'])->name('payments.approve');
     Route::post('/payments/{payment}/reject', [PaymentController::class, 'rejectPayment'])->name('payments.reject');
+
+    // ===== TAX REMITTANCES (SETORAN PPN CASH DARI TEKNISI) =====
+    Route::get('/tax-remittances', [AdminTaxRemittanceController::class, 'index'])->name('admin.tax-remittances.index');
+    Route::post('/tax-remittances/{remittance}/verify', [AdminTaxRemittanceController::class, 'verify'])->name('admin.tax-remittances.verify');
+    Route::post('/tax-remittances/{remittance}/reject', [AdminTaxRemittanceController::class, 'reject'])->name('admin.tax-remittances.reject');
 
     // ===== SLIDER/CAROUSEL MANAGEMENT =====
     // CRUD operations untuk dashboard slider images
@@ -287,6 +306,10 @@ Route::middleware(['auth', 'technician'])->prefix('technician')->name('technicia
     Route::get('/earnings', [TechnicianEarningsController::class, 'index'])->name('earnings.index');
     Route::get('/earnings/details', [TechnicianEarningsController::class, 'details'])->name('earnings.details');
     Route::get('/earnings/export', [TechnicianEarningsController::class, 'export'])->name('earnings.export');
+
+    // ===== SETORAN PPN CASH KE ADMIN =====
+    Route::get('/tax-remittances', [TechnicianTaxRemittanceController::class, 'index'])->name('tax-remittances.index');
+    Route::post('/tax-remittances/{remittance}/submit', [TechnicianTaxRemittanceController::class, 'submit'])->name('tax-remittances.submit');
     
     // ===== RATINGS & REVIEWS =====
     Route::get('/ratings', [TechnicianRatingController::class, 'index'])->name('ratings.index');
@@ -353,6 +376,9 @@ Route::middleware(['auth', 'customer'])->prefix('customer')->name('customer.')->
     Route::post('/bookings/{booking}/ratings', [RatingController::class, 'store'])->name('ratings.store');
     Route::put('/ratings/{rating}', [RatingController::class, 'update'])->name('ratings.update');
     Route::delete('/ratings/{rating}', [RatingController::class, 'destroy'])->name('ratings.destroy');
+
+    // Customer Chatbot Assistant
+    Route::post('/chatbot/message', [CustomerChatbotController::class, 'message'])->name('chatbot.message');
 });
 
 // ============================================

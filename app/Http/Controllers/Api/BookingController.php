@@ -10,6 +10,7 @@ use App\Models\Invoice;
 use App\Models\Rating;
 use App\Models\Service;
 use App\Models\Technician;
+use App\Services\BookingNotifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -104,6 +105,8 @@ class BookingController extends Controller
             return $booking;
         });
 
+        (new BookingNotifier())->notifyCreated($booking);
+
         $booking->load(['service', 'technician', 'customer', 'invoice.payments', 'rating']);
 
         return response()->json([
@@ -177,6 +180,10 @@ class BookingController extends Controller
 
         if ($booking->status !== 'completed') {
             return response()->json(['message' => 'Rating hanya dapat diberikan untuk servis yang sudah selesai.'], 422);
+        }
+
+        if (!$booking->technician_id) {
+            return response()->json(['message' => 'Pemesanan ini belum memiliki teknisi untuk diberi rating.'], 422);
         }
 
         $validated = $request->validate([

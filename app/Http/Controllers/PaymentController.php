@@ -4,7 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Invoice;
 use App\Models\Payment;
+use App\Models\TaxRemittance;
+use App\Models\User;
+use App\Notifications\TaxRemittanceNotification;
 use App\Services\Payment\PaymentGatewayService;
+use App\Services\Payment\MidtransService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -119,6 +123,22 @@ use Illuminate\Support\Facades\Storage;
 class PaymentController extends Controller
 {
     /**
+     * Resolve static QRIS image URL.
+     * Automatically uses custom public/images/qris.{png,jpg,jpeg,webp} if uploaded,
+     * otherwise falls back to default public/images/qris-static.svg.
+     */
+    private function resolveQrisImageUrl(): string
+    {
+        foreach (['qris.png', 'qris.jpg', 'qris.jpeg', 'qris.webp'] as $filename) {
+            if (file_exists(public_path('images/' . $filename))) {
+                return asset('images/' . $filename);
+            }
+        }
+
+        return asset('images/qris-static.svg');
+    }
+
+    /**
      * Show payment form untuk submit payment untuk specific invoice
      * 
      * CUSTOMER VIEW
@@ -139,8 +159,12 @@ class PaymentController extends Controller
 
         // Load booking untuk customer info
         $invoice->load('booking.customer');
-        
-        return view('payments.payment-form', compact('invoice'));
+
+        $midtransQrisReady = PaymentGatewayService::isMidtransEnabled()
+            && (new MidtransService())->isConfigured();
+        $qrisImageUrl = $this->resolveQrisImageUrl();
+
+        return view('payments.payment-form', compact('invoice', 'midtransQrisReady', 'qrisImageUrl'));
     }
 
     /**
@@ -183,23 +207,39 @@ class PaymentController extends Controller
             abort(403, 'Unauthorized');
         }
 
-        // Validasi input
+        // Cegah pembayaran ganda jika invoice sudah lunas atau sudah ada pembayaran menunggu verifikasi
+        if ($invoice->status === 'paid') {
+            return redirect()->route('customer.payment.checkout', $invoice)
+                ->with('success', 'Invoice ini sudah lunas.');
+        }
+
+        $existingPending = $invoice->payments()->pending()->latest('id')->first();
+        if ($existingPending) {
+            return redirect()->route('customer.payment.checkout', $invoice)
+                ->with('info', 'Pembayaran Anda untuk invoice ini sudah dikirim dan sedang menunggu verifikasi admin.');
+        }
+
+        // Validasi input: semua metode manual (termasuk cash, QRIS statis, transfer, e-wallet) wajib bukti foto
+        $midtransReady = PaymentGatewayService::isMidtransEnabled()
+            && (new MidtransService())->isConfigured();
+        $method = (string) $request->input('payment_method');
+        $isGatewayPayment = $midtransReady && in_array($method, ['qris', 'e_wallet', 'credit_card'], true);
+
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:0.01|max:' . $invoice->total,
+            'amount' => 'required|numeric|min:0.01|max:' . (float) $invoice->total,
             'payment_method' => 'required|in:cash,bank_transfer,credit_card,e_wallet,check,qris',
-            'reference_number' => 'nullable|required_unless:payment_method,cash,credit_card,e_wallet,qris|string|max:100',
-            'payment_proof' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:51200', // 50MB max
+            'reference_number' => 'nullable|string|max:100',
+            'payment_proof' => ($isGatewayPayment ? 'nullable' : 'required') . '|file|mimes:jpg,jpeg,png,pdf|max:51200',
             'notes' => 'nullable|string|max:500',
         ], [
-            'payment_proof.file' => 'File harus valid',
-            'payment_proof.mimes' => 'Format file harus JPG, JPEG, PNG, atau PDF',
-            'payment_proof.max' => 'Ukuran file maksimal 5MB',
+            'payment_proof.required' => 'Mohon unggah bukti foto pembayaran terlebih dahulu.',
+            'payment_proof.file' => 'File bukti pembayaran harus valid.',
+            'payment_proof.mimes' => 'Format file harus JPG, JPEG, PNG, atau PDF.',
+            'payment_proof.max' => 'Ukuran file maksimal 50MB.',
         ]);
 
-        // Tentukan apakah payment menggunakan gateway
+        // Tentukan apakah payment menggunakan gateway Midtrans (hanya jika Midtrans benar-benar dikonfigurasi)
         $gatewayService = new PaymentGatewayService();
-        $isGatewayPayment = in_array($validated['payment_method'], ['e_wallet', 'credit_card']) 
-            && PaymentGatewayService::isMidtransEnabled();
 
         // Handle Gateway Payments (redirect to payment gateway)
         if ($isGatewayPayment) {
@@ -219,28 +259,16 @@ class PaymentController extends Controller
             }
         }
 
-        // Handle Manual Payments (upload proof, wait admin approval)
-        // Untuk: cash (bayar tunai ke teknisi), bank_transfer, check, qris
-
-        // Validasi untuk manual methods
-        if (in_array($validated['payment_method'], ['bank_transfer', 'check'])) {
-            // Require reference_number untuk non-cash
-            if (empty($validated['reference_number'])) {
-                return back()->withErrors(['reference_number' => 'Nomor referensi wajib untuk metode ini']);
-            }
-        }
-
-        // Upload file jika ada
+        // Upload bukti foto pembayaran
         $proofPath = null;
         if ($request->hasFile('payment_proof')) {
-            // Store file
             $file = $request->file('payment_proof');
             $filename = 'payment-' . now()->timestamp . '-' . $file->getClientOriginalName();
             $proofPath = $file->storeAs('payments', $filename, 'public');
         }
 
-        // Create payment dengan status pending_approval
-        Payment::create([
+        // Simpan pembayaran langsung sebagai approved (tanpa perlu konfirmasi admin)
+        $payment = Payment::create([
             'invoice_id' => $invoice->id,
             'amount' => $validated['amount'],
             'payment_method' => $validated['payment_method'],
@@ -248,12 +276,36 @@ class PaymentController extends Controller
             'reference_number' => $validated['reference_number'] ?? null,
             'payment_proof' => $proofPath,
             'submitted_date' => now(),
-            'status' => 'pending_approval', // Waiting admin approval
-            'notes' => $validated['notes'] ?? null,
+            'status' => 'approved',
+            'approved_date' => now(),
+            'notes' => $validated['notes'] ?? 'Terkonfirmasi otomatis dengan bukti foto pembayaran.',
         ]);
 
-        return redirect()->route('customer.dashboard')
-            ->with('success', '✓ Pembayaran berhasil disubmit! Bukti telah dikirim ke admin untuk verifikasi.');
+        // Otomatis lunasi invoice jika total pembayaran yang disetujui sudah mencukupi
+        $approvedTotal = (float) $invoice->payments()->approved()->sum('amount');
+        if ($approvedTotal >= (float) $invoice->total) {
+            $invoice->update([
+                'status' => 'paid',
+                'paid_date' => now(),
+            ]);
+        }
+
+        // Untuk pembayaran tunai (cash), tetap buat kewajiban setoran PPN 10% ke DANA Admin untuk teknisi
+        if ($payment->payment_method === 'cash') {
+            $remittance = TaxRemittance::ensureForCashPayment($payment);
+            if ($remittance && $remittance->wasRecentlyCreated) {
+                $techUser = $remittance->technician?->user
+                    ?? User::where('email', $remittance->technician?->email)->first();
+                if ($techUser) {
+                    $techUser->notify(new TaxRemittanceNotification($remittance, 'created'));
+                }
+            }
+        }
+
+        $successMessage = '✓ Pembayaran sebesar Rp ' . number_format((float) $payment->amount, 0, ',', '.') . ' berhasil dicatat dengan bukti foto! Invoice sekarang berstatus Lunas.';
+
+        return redirect()->route('customer.payment.checkout', $invoice)
+            ->with('success', $successMessage);
     }
 
     /**
@@ -348,6 +400,10 @@ class PaymentController extends Controller
      */
     public function approvePayment(Request $request, Payment $payment)
     {
+        if ($payment->payment_gateway === 'midtrans') {
+            return back()->with('error', 'Pembayaran Midtrans diverifikasi otomatis melalui webhook.');
+        }
+
         // Validasi: hanya pending payment bisa di-approve
         if (!$payment->isPending()) {
             return back()->with('error', 'Payment sudah di-process, tidak bisa diubah');
@@ -366,12 +422,20 @@ class PaymentController extends Controller
             'notes' => $validated['notes'] ?? 'Approved',
         ]);
 
+        // Pastikan kewajiban setoran PPN teknisi tercatat jika metode tunai
+        if ($payment->payment_method === 'cash') {
+            TaxRemittance::ensureForCashPayment($payment);
+        }
+
         // Update parent invoice
         $invoice = $payment->invoice;
-        $invoice->update([
-            'status' => 'paid',
-            'paid_date' => now(),
-        ]);
+        $approvedAmount = $invoice->payments()->approved()->sum('amount');
+        if ($approvedAmount >= $invoice->total) {
+            $invoice->update([
+                'status' => 'paid',
+                'paid_date' => now(),
+            ]);
+        }
 
         return redirect()->route('payments.pending')->with('success', 'Pembayaran berhasil di-approve, invoice telah ditandai sebagai paid');
     }
@@ -400,6 +464,10 @@ class PaymentController extends Controller
      */
     public function rejectPayment(Request $request, Payment $payment)
     {
+        if ($payment->payment_gateway === 'midtrans') {
+            return back()->with('error', 'Status pembayaran Midtrans dikelola otomatis melalui webhook.');
+        }
+
         // Validasi: hanya pending payment bisa di-reject
         if (!$payment->isPending()) {
             return back()->with('error', 'Payment sudah di-process, tidak bisa ditolak');
@@ -449,6 +517,10 @@ class PaymentController extends Controller
         // Validasi: hanya pending bisa di-cancel
         if (!$payment->isPending()) {
             return back()->with('error', 'Hanya pending payment yang bisa dibatalkan');
+        }
+
+        if ($payment->payment_gateway === 'midtrans') {
+            return back()->with('error', 'Pembayaran Midtrans sedang diproses; tunggu status dari gateway sebelum mencoba lagi.');
         }
 
         // Delete payment record
@@ -567,11 +639,27 @@ class PaymentController extends Controller
         $invoice->load('booking.customer', 'booking.service', 'payments');
 
         // Calculate payment info
-        $totalInvoice = $invoice->total;
-        $paidAmount = $invoice->payments()->approved()->sum('amount');
-        $remainingAmount = $totalInvoice - $paidAmount;
+        $totalInvoice = (float) $invoice->total;
+        $paidAmount = (float) $invoice->payments()->approved()->sum('amount');
+        $remainingAmount = max(0, $totalInvoice - $paidAmount);
+        $cashRemainingAmount = max(0, (float) $invoice->subtotal - $paidAmount);
+        $pendingPayment = $invoice->payments()->pending()->latest('id')->first();
+        $approvedPayment = $invoice->payments()->approved()->latest('id')->first();
 
-        return view('payments.payment-checkout', compact('invoice', 'remainingAmount', 'paidAmount'));
+        $midtransQrisReady = PaymentGatewayService::isMidtransEnabled()
+            && (new MidtransService())->isConfigured();
+        $qrisImageUrl = $this->resolveQrisImageUrl();
+
+        return view('payments.payment-checkout', compact(
+            'invoice',
+            'remainingAmount',
+            'cashRemainingAmount',
+            'paidAmount',
+            'pendingPayment',
+            'approvedPayment',
+            'midtransQrisReady',
+            'qrisImageUrl'
+        ));
     }
 
     /**

@@ -48,6 +48,15 @@
         </div>
     </div>
 
+    @include('partials.period-summary', [
+        'summary' => $earningsPeriods,
+        'title' => 'Pendapatan Per Periode',
+        'icon' => 'bi-calendar-range',
+        'showTax' => false,
+        'countSuffix' => 'pekerjaan selesai',
+        'accent' => 'success',
+    ])
+
     <div class="card border-0 shadow-sm">
         <div class="card-header bg-transparent d-flex flex-wrap justify-content-between align-items-center gap-2">
             <h2 class="h5 mb-0">Pekerjaan terbaru yang selesai</h2>

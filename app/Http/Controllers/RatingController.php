@@ -15,6 +15,9 @@ class RatingController extends Controller
      */
     public function showForBooking(Booking $booking)
     {
+        $customer = \App\Models\Customer::where('email', Auth::user()->email)->first();
+        abort_unless($customer && $customer->id === $booking->customer_id, 403);
+
         $rating = Rating::where('booking_id', $booking->id)->first();
         return response()->json(['rating' => $rating]);
     }
@@ -28,17 +31,21 @@ class RatingController extends Controller
         // Resolve customer record via email matching (users.id != customers.id)
         $customer = \App\Models\Customer::where('email', Auth::user()->email)->first();
         if (!$customer) {
-            return response()->json(['error' => 'Data pelanggan tidak ditemukan'], 404);
+            abort(404, 'Data pelanggan tidak ditemukan');
         }
 
         // Validasi: hanya customer dari booking yang bisa beri rating
         if ($customer->id !== $booking->customer_id) {
-            return response()->json(['error' => 'Unauthorized'], 403);
+            abort(403, 'Anda tidak memiliki akses ke pemesanan ini');
         }
 
         // Validasi: booking harus sudah completed
         if ($booking->status !== 'completed') {
-            return response()->json(['error' => 'Booking belum selesai'], 422);
+            return back()->with('error', 'Rating hanya bisa diberikan setelah layanan selesai.');
+        }
+
+        if (!$booking->technician_id) {
+            return back()->with('error', 'Pemesanan ini belum memiliki teknisi untuk diberi rating.');
         }
 
         // Validasi input
@@ -50,7 +57,7 @@ class RatingController extends Controller
         // Cek apakah sudah ada rating untuk booking ini
         $existingRating = Rating::where('booking_id', $booking->id)->first();
         if ($existingRating) {
-            return response()->json(['error' => 'Rating sudah ada untuk booking ini'], 422);
+            return back()->with('error', 'Anda sudah memberikan rating untuk layanan ini.');
         }
 
         // Create rating
@@ -62,10 +69,9 @@ class RatingController extends Controller
             'review' => $validated['review'] ?? null,
         ]);
 
-        return response()->json([
-            'message' => 'Rating berhasil disimpan',
-            'rating' => $rating
-        ], 201);
+        return redirect()
+            ->route('customer.bookings.show', $booking)
+            ->with('success', 'Terima kasih! Rating Anda sudah tersimpan dan diperhitungkan pada rating teknisi.');
     }
 
     /**
@@ -145,10 +151,9 @@ class RatingController extends Controller
     public function getTopRatedTechnicians()
     {
         $topTechnicians = Technician::query()
-            ->selectRaw('technicians.*, AVG(ratings.rating) as avg_rating, COUNT(ratings.id) as total_ratings')
-            ->leftJoin('ratings', 'technicians.id', '=', 'ratings.technician_id')
-            ->where('technicians.is_active', true)
-            ->groupBy('technicians.id')
+            ->where('status', '!=', 'inactive')
+            ->withAvg('ratings as avg_rating', 'rating')
+            ->withCount('ratings as total_ratings')
             ->orderByDesc('avg_rating')
             ->limit(10)
             ->get();

@@ -99,6 +99,16 @@
         .notif-btn:hover{background:var(--bg-elevated);color:var(--text-primary);}
         .notif-dot{position:absolute;top:6px;right:6px;width:7px;height:7px;
             background:var(--danger);border:2px solid var(--bg-surface);border-radius:50%;}
+        .notif-count{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;
+            padding:0 4px;border:2px solid var(--bg-surface);border-radius:10px;
+            background:var(--danger);color:#fff;font-size:9px;font-weight:700;
+            display:flex;align-items:center;justify-content:center;}
+        .notification-menu{width:320px;max-width:calc(100vw - 24px);max-height:380px;overflow-y:auto;}
+        .notification-row{padding:10px 12px;border-bottom:1px solid var(--border);}
+        .notification-row:last-of-type{border-bottom:0;}
+        .notification-row.unread{background:var(--bg-surface);}
+        .notification-message{font-size:12px;color:var(--text-secondary);white-space:normal;}
+        .notification-time{font-size:10px;color:var(--text-muted);}
         .user-dd .dropdown-toggle{display:flex;align-items:center;gap:8px;padding:5px 10px;
             border:1px solid var(--border);border-radius:var(--radius-md);background:transparent;
             color:var(--text-primary);cursor:pointer;transition:var(--tr);
@@ -455,6 +465,16 @@
                         <span class="badge bg-danger ms-auto">{{ $pendingPaymentCount }}</span>
                     @endif
                 </a>
+                <a href="{{ route('admin.tax-remittances.index') }}"
+                   class="s-link @if(request()->routeIs('admin.tax-remittances.*')) active @endif">
+                    <i class="bi bi-cash-stack"></i> Setoran PPN
+                    @php
+                        $pendingTaxRemittanceCount = \App\Models\TaxRemittance::where('status', 'pending_verification')->count();
+                    @endphp
+                    @if($pendingTaxRemittanceCount > 0)
+                        <span class="badge bg-warning text-dark ms-auto">{{ $pendingTaxRemittanceCount }}</span>
+                    @endif
+                </a>
                 <div class="nav-label">Laporan & Analitik</div>
                 <a href="{{ route('reports.dashboard') }}"
                    class="s-link @if(request()->routeIs('reports.dashboard')) active @endif">
@@ -509,6 +529,20 @@
                    class="s-link @if(request()->routeIs('technician.earnings.*')) active @endif">
                     <i class="bi bi-wallet2"></i> Penghasilan
                 </a>
+                <a href="{{ route('technician.tax-remittances.index') }}"
+                   class="s-link @if(request()->routeIs('technician.tax-remittances.*')) active @endif">
+                    <i class="bi bi-send-check"></i> Setoran PPN
+                    @php
+                        $sidebarTech = \App\Models\Technician::where('user_id', auth()->id())->first()
+                            ?? \App\Models\Technician::where('email', auth()->user()->email)->first();
+                        $unpaidTaxCount = $sidebarTech
+                            ? \App\Models\TaxRemittance::where('technician_id', $sidebarTech->id)->whereIn('status', ['unpaid', 'rejected'])->count()
+                            : 0;
+                    @endphp
+                    @if($unpaidTaxCount > 0)
+                        <span class="badge bg-warning text-dark ms-auto">{{ $unpaidTaxCount }}</span>
+                    @endif
+                </a>
                 <a href="{{ route('technician.ratings.index') }}"
                    class="s-link @if(request()->routeIs('technician.ratings.*')) active @endif">
                     <i class="bi bi-star-half"></i> Rating & Review
@@ -543,10 +577,14 @@
         </button>
         <div class="topbar-title">@yield('page-title', 'JASAKU')</div>
         <div class="topbar-actions">
+            @php
+                $userNotifications = auth()->user()->notifications()->latest()->take(5)->get();
+                $unreadNotificationCount = auth()->user()->unreadNotifications()->count();
+                $overdueCount = 0;
+            @endphp
             @if(auth()->user()->role === 'customer')
                 @php
                     $customer = \App\Models\Customer::where('email', auth()->user()->email)->first();
-                    $overdueCount = 0;
                     if ($customer) {
                         $overdueInvoices = \App\Models\Invoice::whereIn('booking_id', $customer->bookings()->pluck('id'))
                             ->where('status','!=','paid')->get()
@@ -554,11 +592,47 @@
                         $overdueCount = $overdueInvoices->count();
                     }
                 @endphp
-                <a href="{{ route('customer.dashboard') }}" class="notif-btn" title="Notifikasi">
-                    <i class="bi bi-bell"></i>
-                    @if($overdueCount > 0)<span class="notif-dot"></span>@endif
-                </a>
             @endif
+            <div class="dropdown">
+                <button class="notif-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Notifikasi">
+                    <i class="bi bi-bell"></i>
+                    @if($unreadNotificationCount > 0)
+                        <span class="notif-count">{{ $unreadNotificationCount > 9 ? '9+' : $unreadNotificationCount }}</span>
+                    @elseif($overdueCount > 0)
+                        <span class="notif-dot"></span>
+                    @endif
+                </button>
+                <div class="dropdown-menu dropdown-menu-end notification-menu">
+                    <div class="d-flex align-items-center justify-content-between px-2 py-1">
+                        <strong>Notifikasi</strong>
+                        @if($unreadNotificationCount > 0)
+                            <form action="{{ route('notifications.readAll') }}" method="POST">
+                                @csrf
+                                <button type="submit" class="btn btn-link btn-sm p-0">Tandai dibaca</button>
+                            </form>
+                        @endif
+                    </div>
+                    <hr class="dropdown-divider">
+                    @forelse($userNotifications as $notification)
+                        @php $notifUrl = $notification->data['url'] ?? null; @endphp
+                        @if($notifUrl)
+                            <a href="{{ $notifUrl }}" class="notification-row d-block text-decoration-none {{ $notification->read_at ? '' : 'unread' }}" style="color: inherit;">
+                                <div class="fw-semibold small">{{ $notification->data['title'] ?? 'Notifikasi' }}</div>
+                                <div class="notification-message">{{ $notification->data['message'] ?? '' }}</div>
+                                <div class="notification-time mt-1">{{ $notification->created_at->diffForHumans() }}</div>
+                            </a>
+                        @else
+                            <div class="notification-row {{ $notification->read_at ? '' : 'unread' }}">
+                                <div class="fw-semibold small">{{ $notification->data['title'] ?? 'Notifikasi' }}</div>
+                                <div class="notification-message">{{ $notification->data['message'] ?? '' }}</div>
+                                <div class="notification-time mt-1">{{ $notification->created_at->diffForHumans() }}</div>
+                            </div>
+                        @endif
+                    @empty
+                        <div class="px-3 py-2 text-muted small">Belum ada notifikasi.</div>
+                    @endforelse
+                </div>
+            </div>
 
             <div class="user-dd dropdown">
                 <a class="dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
@@ -624,6 +698,8 @@
         @endif
         @yield('content')
     </main>
+
+    @include('customer.partials.chatbot')
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
