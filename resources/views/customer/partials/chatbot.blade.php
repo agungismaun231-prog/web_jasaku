@@ -46,7 +46,7 @@
                 type="text"
                 id="jkChatInput"
                 class="jk-chat-input"
-                placeholder="Tanya layanan, harga, pesanan, QRIS..."
+                placeholder="Ceritakan keluhan AC/gadget atau tanya..."
                 maxlength="500"
                 required
             >
@@ -315,6 +315,101 @@
         color: #ffffff;
     }
 
+    .jk-ai-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 8px;
+        margin-bottom: 6px;
+        border-radius: 999px;
+        background: rgba(99, 102, 241, 0.16);
+        border: 1px solid rgba(99, 102, 241, 0.38);
+        color: #a5b4fc;
+        font-size: 10.5px;
+        font-weight: 700;
+        line-height: 1.3;
+    }
+
+    html.theme-light .jk-ai-badge,
+    body.theme-light .jk-ai-badge {
+        background: rgba(99, 102, 241, 0.10);
+        border-color: rgba(99, 102, 241, 0.30);
+        color: #4f46e5;
+    }
+
+    .jk-rec-list {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        margin-top: 8px;
+    }
+
+    .jk-rec-card {
+        padding: 10px 11px;
+        border-radius: 12px;
+        background: var(--bg-elevated, #1a2234);
+        border: 1px solid rgba(59, 130, 246, 0.32);
+    }
+
+    .jk-rec-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .jk-rec-name {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--text-primary, #f1f5f9);
+        line-height: 1.35;
+    }
+
+    .jk-rec-cat {
+        flex-shrink: 0;
+        padding: 2px 7px;
+        border-radius: 6px;
+        background: rgba(59, 130, 246, 0.14);
+        color: var(--blue-400, #60a5fa);
+        font-size: 10px;
+        font-weight: 600;
+    }
+
+    .jk-rec-meta {
+        margin-top: 3px;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--blue-400, #60a5fa);
+    }
+
+    .jk-rec-desc {
+        margin-top: 3px;
+        font-size: 11.5px;
+        line-height: 1.4;
+        color: var(--text-secondary, #94a3b8);
+    }
+
+    .jk-rec-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-top: 8px;
+        padding: 6px 10px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, var(--blue-600, #2563eb), var(--blue-500, #3b82f6));
+        color: #ffffff !important;
+        font-size: 12px;
+        font-weight: 600;
+        text-decoration: none;
+        transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+
+    .jk-rec-btn:hover {
+        opacity: 0.92;
+        transform: translateY(-1px);
+        color: #ffffff !important;
+    }
+
     .jk-chat-suggestions {
         display: flex;
         flex-wrap: wrap;
@@ -457,16 +552,21 @@
     const userName = @json(auth()->user()->name);
     const storageKey = 'jasaku_chatbot_history_' + @json(auth()->id());
     const defaultSuggestions = [
+        'AC Tidak Dingin',
         'Layanan Jasa AC',
         'Layanan Jasa Gadget',
         'Daftar Teknisi',
         'Cek Pesanan Saya',
-        'Cek Tagihan',
-        'Cara Bayar QRIS'
+        'Cek Tagihan'
     ];
 
     let history = [];
     let isBusy = false;
+
+    function formatRupiah(amount) {
+        const num = Math.round(Number(amount) || 0);
+        return 'Rp ' + num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    }
 
     function loadHistory() {
         try {
@@ -482,9 +582,11 @@
 
         history = [{
             sender: 'bot',
-            text: `Halo, ${userName}! Saya JASAKU Assistant.\nAda yang bisa saya bantu hari ini? Pilih pertanyaan cepat di bawah atau ketik langsung pesan Anda.`,
+            text: `Halo, ${userName}! Saya JASAKU Assistant.\nCeritakan kendala AC atau gadget Anda (misal: "AC saya tiba-tiba gk dingin") agar saya jelaskan kemungkinan penyebab dan layanan yang tepat, atau pilih topik cepat di bawah.`,
+            recommended_services: [],
             actions: [],
-            suggestions: defaultSuggestions
+            suggestions: defaultSuggestions,
+            source: 'local'
         }];
     }
 
@@ -515,10 +617,72 @@
 
             const bubble = document.createElement('div');
             bubble.className = 'jk-msg-bubble';
-            appendFormattedText(bubble, item.text);
+
+            if (item.sender === 'bot' && item.source === 'ai') {
+                const badge = document.createElement('div');
+                badge.className = 'jk-ai-badge';
+                const starIcon = document.createElement('i');
+                starIcon.className = 'bi bi-stars';
+                badge.appendChild(starIcon);
+                badge.appendChild(document.createTextNode(' Gemini AI'));
+                bubble.appendChild(badge);
+            }
+
+            const textWrap = document.createElement('div');
+            appendFormattedText(textWrap, item.text);
+            bubble.appendChild(textWrap);
             row.appendChild(bubble);
 
-            if (item.sender === 'bot' && Array.isArray(item.actions) && item.actions.length > 0) {
+            const recServices = Array.isArray(item.recommended_services) ? item.recommended_services : [];
+            if (item.sender === 'bot' && recServices.length > 0) {
+                const recList = document.createElement('div');
+                recList.className = 'jk-rec-list';
+
+                recServices.forEach(svc => {
+                    if (!svc || !svc.name) return;
+                    const card = document.createElement('div');
+                    card.className = 'jk-rec-card';
+
+                    const head = document.createElement('div');
+                    head.className = 'jk-rec-head';
+
+                    const nameEl = document.createElement('div');
+                    nameEl.className = 'jk-rec-name';
+                    nameEl.textContent = svc.name;
+                    head.appendChild(nameEl);
+
+                    const catEl = document.createElement('span');
+                    catEl.className = 'jk-rec-cat';
+                    catEl.textContent = 'Jasa ' + (svc.category || 'AC');
+                    head.appendChild(catEl);
+
+                    card.appendChild(head);
+
+                    const meta = document.createElement('div');
+                    meta.className = 'jk-rec-meta';
+                    meta.textContent = `${formatRupiah(svc.price)} • ±${svc.duration_minutes || 60} menit`;
+                    card.appendChild(meta);
+
+                    if (svc.description) {
+                        const desc = document.createElement('div');
+                        desc.className = 'jk-rec-desc';
+                        desc.textContent = svc.description;
+                        card.appendChild(desc);
+                    }
+
+                    if (svc.booking_url) {
+                        const btn = document.createElement('a');
+                        btn.className = 'jk-rec-btn';
+                        btn.href = svc.booking_url;
+                        btn.textContent = 'Pesan Layanan Ini →';
+                        card.appendChild(btn);
+                    }
+
+                    recList.appendChild(card);
+                });
+
+                row.appendChild(recList);
+            } else if (item.sender === 'bot' && Array.isArray(item.actions) && item.actions.length > 0) {
                 const actionsWrap = document.createElement('div');
                 actionsWrap.className = 'jk-msg-actions';
 
@@ -584,6 +748,12 @@
         sendBtn.disabled = true;
         input.value = '';
 
+        // Kirim maks 6 pesan terakhir agar Gemini paham konteks percakapan
+        const recentHistory = history.slice(-6).map(m => ({
+            sender: m.sender === 'user' ? 'user' : 'bot',
+            text: String(m.text || '').slice(0, 500)
+        }));
+
         history.push({ sender: 'user', text: clean });
         saveHistory();
         renderMessages();
@@ -597,7 +767,10 @@
                     'Accept': 'application/json',
                     'X-CSRF-TOKEN': csrfToken
                 },
-                body: JSON.stringify({ message: clean })
+                body: JSON.stringify({
+                    message: clean,
+                    history: recentHistory
+                })
             });
 
             removeTyping();
@@ -610,8 +783,10 @@
             history.push({
                 sender: 'bot',
                 text: data.reply || 'Maaf, saya belum bisa memproses pesan itu.',
+                recommended_services: Array.isArray(data.recommended_services) ? data.recommended_services : [],
                 actions: Array.isArray(data.actions) ? data.actions : [],
-                suggestions: Array.isArray(data.suggestions) ? data.suggestions : defaultSuggestions
+                suggestions: Array.isArray(data.suggestions) ? data.suggestions : defaultSuggestions,
+                source: data.source || 'local'
             });
         } catch (err) {
             removeTyping();
